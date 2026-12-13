@@ -133,8 +133,8 @@ public class OpenAIModelSettings extends ModelConfiguration {
                         .build();
 
                 for (com.openai.models.models.Model modelInfo :
-                        client.models().list().data()) {
-                    String id = modelInfo.id();
+                        client.models().list().data().orElse(java.util.List.of())) {
+                    String id = modelInfo.id().orElse(null);
                     if (id != null && !id.isBlank()) {
                         models.add(id, id);
                     }

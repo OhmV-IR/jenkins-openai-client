@@ -116,34 +116,38 @@ public class OpenAIClient extends ModelClient<OpenAIModelSettings, OpenAIClientS
                 .build();
         try {
             Response response = client.responses().create(builder.build());
-            state.previousResponseId = response.id();
+            state.previousResponseId = response.id().orElse(null);
             List<ModelOutput> outputs = new ArrayList<>();
             boolean toolCall = false;
-            for (ResponseOutputItem item : response.output()) {
+            for (ResponseOutputItem item : response.output().orElse(List.of())) {
                 if (item.isMessage()) {
-                    for (var content : item.asMessage().content()) {
+                    for (var content : item.asMessage().content().orElse(List.of())) {
                         if (content.isOutputText())
-                            outputs.add(
-                                    new OutputTextContent(content.asOutputText().text()));
+                            content.asOutputText().text().ifPresent(text -> outputs.add(new OutputTextContent(text)));
                         else if (content.isRefusal())
-                            outputs.add(
-                                    new OutputTextContent(content.asRefusal().refusal()));
+                            content.asRefusal()
+                                    .refusal()
+                                    .ifPresent(refusal -> outputs.add(new OutputTextContent(refusal)));
                     }
                 } else if (item.isFunctionCall()) {
                     var call = item.asFunctionCall();
-                    JsonObject arguments =
-                            JsonParser.parseString(call.arguments()).getAsJsonObject();
-                    outputs.add(new ToolCallContent(call.callId(), arguments, call.name()));
+                    JsonObject arguments = JsonParser.parseString(call.arguments().orElse("{}"))
+                            .getAsJsonObject();
+                    outputs.add(new ToolCallContent(
+                            call.callId().orElse(""), arguments, call.name().orElse("")));
                     toolCall = true;
                 } else if (item.isReasoning()) {
-                    item.asReasoning().summary().forEach(s -> outputs.add(new ThinkingContent(s.text())));
+                    item.asReasoning().summary().orElse(List.of()).forEach(s -> s.text()
+                            .ifPresent(text -> outputs.add(new ThinkingContent(text))));
                 }
             }
             response.usage()
                     .ifPresent(usage -> outputs.add(new TokenUtilizationContent(
-                            usage.inputTokens(),
-                            usage.outputTokens(),
-                            usage.inputTokensDetails().cachedTokens())));
+                            usage.inputTokens().orElse(0L),
+                            usage.outputTokens().orElse(0L),
+                            usage.inputTokensDetails()
+                                    .flatMap(details -> details.cachedTokens())
+                                    .orElse(0L))));
             response.incompleteDetails()
                     .ifPresent(ignored -> outputs.add(new FinishReasonContent(ModelFinishReason.TOKEN_CAP)));
             state.hadToolCalls = toolCall;
